@@ -66,7 +66,7 @@
       }
       if (this.mode !== 'attract') return;
       this.map = map;
-      this.race = new MR.Race(map, entries, { mode: 'race' });
+      this.race = new MR.Race(map, entries, { mode: 'race', pace: 0.7 });
       this.race.world.onHit = null;
       this.camMode = 'leader';
       this.focus = null;
@@ -91,7 +91,7 @@
       this.map = map;
       this.entries = entries;
       this.config = config;
-      this.race = new MR.Race(map, entries, { mode: config.mode, winners: config.winners });
+      this.race = new MR.Race(map, entries, { mode: config.mode, winners: config.winners, pace: 0.7 });
       this.race.world.onHit = (kind, ball, imp, obj) => this._onHit(kind, ball, imp, obj);
       this.camMode = 'leader';
       this.focus = null;

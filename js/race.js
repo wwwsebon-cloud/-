@@ -21,6 +21,8 @@
       this.events = [];
       this.acc = 0;
       this.endReason = null;
+      // 체감 속도: 물리는 그대로 두고 시간을 느리게 흘린다 (1 = 원래 속도)
+      this.pace = opts.pace || 1;
       this.balls = [];
       this._spawn(entries, opts.rng || Math.random);
     }
@@ -56,7 +58,7 @@
       this.hopperTop = -R - 4 - (rows - 1) * (cell + 1) - R;
     }
 
-    get elapsed() { return this.state === 'ready' || this.state === 'countdown' ? 0 : this.world.time - this.startTime; }
+    get elapsed() { return this.state === 'ready' || this.state === 'countdown' ? 0 : (this.world.time - this.startTime) / this.pace; }
 
     start() {
       this.map.gate.active = false;
@@ -67,7 +69,7 @@
 
     /* 실제 경과 시간(초)을 받아 고정 간격으로 물리 진행. maxSteps 로 과부하 방지 */
     advance(dt, maxSteps) {
-      this.acc += dt;
+      this.acc += dt * this.pace;
       let steps = 0;
       const limit = maxSteps || 40;
       while (this.acc >= STEP && steps < limit) {
@@ -89,7 +91,7 @@
         if (b.finished) continue;
         if (b.y > finishY) {
           b.finished = true;
-          b.finishTime = now - this.startTime;
+          b.finishTime = (now - this.startTime) / this.pace;
           b.rank = ++this.finishCount;
           b.progress = 1;
           this.events.push({ type: 'finish', ball: b, rank: b.rank, time: b.finishTime });
