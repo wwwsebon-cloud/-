@@ -21,9 +21,11 @@
     bumpers:  { name: '범퍼 동굴',     w: 7 },
     splitter: { name: '갈림길',        w: 6 },
     chaos:    { name: '부서진 다리',   w: 8 },
+    bowl:     { name: '둥근 깔때기',   w: 7 },
+    gate:     { name: '회전문',        w: 5 },
   };
 
-  const LENGTHS = { short: 6, normal: 9, long: 14 };
+  const LENGTHS = { short: 7, normal: 11, long: 16 };
 
   // ---------- 기하 유틸 ----------
   function distPointSeg(px, py, ax, ay, bx, by) {
@@ -72,6 +74,7 @@
       this.circles = [];
       this.rotors = [];
       this.shapes = []; // 간격 검사용 (벽 제외)
+      this.queues = []; // 공이 줄 서서 기다리는 구역 (끼임 구출 제외)
     }
     // 새 도형이 기존 도형과 gap 이상 떨어져 있는지
     fits(shape, gap) {
@@ -116,7 +119,7 @@
         cx, cy, len, arms: opts.arms || 2, t: opts.t || 4,
         mode: opts.mode || 'spin', omega: opts.omega || 2, angle: opts.angle || 0,
         base: opts.base || 0, amp: opts.amp || 0, freq: opts.freq || 0, phase: opts.phase || 0,
-        segs: [],
+        wheel: !!opts.wheel, segs: [],
       };
       this.rotors.push(ro);
       // 회전 반경 전체를 차지하는 원으로 간격 검사
@@ -149,8 +152,8 @@
   };
 
   gen.pegs = function (b, rng, y0) {
-    const rows = rng.int(4, 8);
-    const dx = rng.range(50, 64);
+    const rows = rng.int(6, 10);
+    const dx = rng.range(50, 62);
     const dy = dx * rng.range(0.8, 1.0);
     const pegR = rng.range(3.5, 6);
     const bumpy = rng.chance(0.35);
@@ -201,7 +204,7 @@
   };
 
   function rotorRows(b, rng, y0, mode) {
-    const rows = rng.int(1, 2);
+    const rows = rng.int(2, 3);
     let y = y0;
     for (let row = 0; row < rows; row++) {
       const k = mode === 'swing' ? rng.int(1, 3) : rng.int(1, 3);
@@ -246,8 +249,8 @@
   };
 
   gen.bumpers = function (b, rng, y0) {
-    const h = rng.range(240, 360);
-    const m = rng.int(4, 8);
+    const h = rng.range(300, 420);
+    const m = rng.int(7, 11);
     let placed = 0, bottom = y0;
     for (let tries = 0; tries < 300 && placed < m; tries++) {
       const r = rng.range(14, 24);
@@ -284,8 +287,8 @@
   };
 
   gen.chaos = function (b, rng, y0) {
-    const h = rng.range(300, 440);
-    const count = rng.int(5, 9);
+    const h = rng.range(360, 500);
+    const count = rng.int(9, 14);
     let placed = 0, bottom = y0;
     for (let tries = 0; tries < 400 && placed < count; tries++) {
       const len = rng.range(50, 100);
@@ -300,13 +303,108 @@
       bottom = Math.max(bottom, s.ay, s.by);
     }
     // 조각 사이에 핀 몇 개 뿌리기
-    const pegs = rng.int(0, 5);
+    const pegs = rng.int(3, 8);
     for (let i = 0, tries = 0; i < pegs && tries < 100; tries++) {
       const c = { type: 'circle', x: rng.range(40, W - 40), y: rng.range(y0, y0 + h), r: 5 };
       if (b.fits(c, GAP) && b.wallOk(c, GAP)) { b.circle(c.x, c.y, 5); i++; }
     }
     return bottom + 55;
   };
+
+  /* 회전문: 깔때기로 모은 공을, 일정한 속도로 도는 바퀴가 한 칸에 하나씩 실어
+   * 아래쪽 한 줄 통로로 내려보낸다. 바퀴 아래쪽은 둥근 덮개로 감싸서 공이 통로로만 나간다. */
+  gen.gate = function (b, rng, y0) {
+    const N = rng.pick([6, 7, 8]);                        // 칸 수
+    const t = 4;
+    const L = (R + t) / Math.sin(Math.PI / N) + R * 0.45; // 칸 하나에 공 하나만 들어가는 날개 길이
+    const rr = L + t + T + 5;                             // 덮개 반지름 (날개 끝과 5 간격)
+    const cw = 2 * R + 4 + 2 * T;                         // 통로 폭: 공 한 개
+    const cx = rng.range(W * 0.3, W * 0.7);
+    const alpha = rng.range(26, 32) * DEG;                // 입구 반각 (위쪽 기준)
+    const thOut = Math.asin((cw / 2) / rr);               // 출구 반각 (아래쪽 기준)
+    const ang = rng.range(24, 30) * DEG;
+    const plx = cx - rr * Math.sin(alpha), prx = cx + rr * Math.sin(alpha);
+    const hL = plx * Math.tan(ang), hR = (W - prx) * Math.tan(ang);
+    const lipY = y0 + Math.max(hL, hR);
+    const cy = lipY + rr * Math.cos(alpha);
+    // 깔때기
+    b.seg(0, lipY - hL, plx, lipY, { attachA: true });
+    b.seg(W, lipY - hR, prx, lipY, { attachA: true });
+    // 바퀴 덮개 (입구 아래부터 출구까지 원호)
+    const n = 10;
+    for (const side of [-1, 1]) {
+      let px = cx + side * rr * Math.sin(alpha), py = cy - rr * Math.cos(alpha);
+      for (let i = 1; i <= n; i++) {
+        const ph = alpha + (Math.PI - thOut - alpha) * (i / n);
+        const x = cx + side * rr * Math.sin(ph), y = cy - rr * Math.cos(ph);
+        b.seg(px, py, x, y, { kind: 'housing', e: 0.2 });
+        px = x; py = y;
+      }
+    }
+    // 한 줄 통로
+    const outY = cy + rr * Math.cos(thOut);
+    const chuteLen = rng.range(60, 110);
+    b.seg(cx - cw / 2, outY, cx - cw / 2, outY + chuteLen, { kind: 'chute' });
+    b.seg(cx + cw / 2, outY, cx + cw / 2, outY + chuteLen, { kind: 'chute' });
+    b.rotor(cx, cy, L, {
+      arms: N, mode: 'spin', t, wheel: true,
+      omega: rng.range(2.0, 2.6) * rng.sign(), angle: rng.range(0, Math.PI),
+    });
+    b.queues.push({
+      x0: 0, x1: W, y0: y0 - 30, y1: cy,
+      shake: { x0: plx - 30, x1: prx + 30, y0: lipY - 45, y1: lipY + 6 },
+    });
+    return outY + chuteLen + 60;
+  };
+
+  /* 둥근 깔때기: 원호 모양 그릇. 공이 양쪽을 오가다 가운데 구멍으로 빠진다 */
+  gen.bowl = function (b, rng, y0) {
+    const gap = rng.range(5 * R, 6.5 * R);
+    const cx = rng.range(W * 0.4, W * 0.6);
+    const Rb = Math.max(cx, W - cx) * rng.range(1.0, 1.12);
+    const thG = Math.asin(Math.min(0.99, (gap / 2 + T) / Rb));
+    const thL = Math.asin(Math.min(1, cx / Rb));
+    const thR = Math.asin(Math.min(1, (W - cx) / Rb));
+    const yc = y0 - Rb * Math.cos(Math.max(thL, thR));
+    const n = 16;
+    for (const side of [-1, 1]) {
+      const thW = side < 0 ? thL : thR;
+      let px = cx + side * Rb * Math.sin(thW), py = yc + Rb * Math.cos(thW);
+      for (let i = 1; i <= n; i++) {
+        const th = thW + (thG - thW) * (i / n);
+        const x = cx + side * Rb * Math.sin(th), y = yc + Rb * Math.cos(th);
+        b.seg(px, py, x, y, { attachA: i === 1, e: 0.25 });
+        px = x; py = y;
+      }
+    }
+    const bottom = yc + Rb * Math.cos(thG);
+    let end = bottom + 50;
+    if (rng.chance(0.5)) {
+      const by = bottom + 62, br = rng.range(9, 13);
+      b.circle(cx + rng.range(-6, 6), by, br, { kind: 'bumper', e: 0.9 });
+      end = by + br + 50;
+    }
+    return end;
+  };
+
+  /* 벽 선반: 벽을 타고 수직으로 떨어지는 공을 안쪽으로 밀어 준다. 다른 장애물과 겹치지 않는 자리에만 놓는다 */
+  function wallLedges(b, rng, yStart, yEnd) {
+    let y = yStart;
+    let side = rng.sign();
+    while (y < yEnd) {
+      for (let k = 0; k < 2; k++) {
+        const len = rng.range(38, 72);
+        const a = rng.range(24, 36) * DEG;
+        const wy = y + rng.range(-25, 25);
+        const x0 = side < 0 ? 0 : W;
+        const x1 = side < 0 ? len * Math.cos(a) : W - len * Math.cos(a);
+        const s = { type: 'seg', ax: x0, ay: wy, bx: x1, by: wy + len * Math.sin(a), t: T, attachA: true };
+        if (s.by < yEnd && b.fits(s, GAP) && b.wallOk(s, GAP)) b.seg(s.ax, s.ay, s.bx, s.by, { attachA: true, kind: 'ledge' });
+        side = -side;
+      }
+      y += rng.range(70, 115);
+    }
+  }
 
   // ---------- 전체 맵 ----------
   function generate(seed, opts) {
@@ -320,17 +418,21 @@
     const biomes = [];
     let y = 90;
     let prev = null;
+    // 회전문은 코스마다 한 번은 꼭 나온다 (첫 구간 제외)
+    const gateAt = rng.int(1, Math.max(1, sections - 2));
     for (let i = 0; i < sections; i++) {
       const choices = Object.keys(BIOMES)
-        .filter(k => k !== prev && !(i === 0 && (k === 'wipers' || k === 'splitter')))
+        .filter(k => k !== prev && k !== 'gate' && !(i === 0 && (k === 'wipers' || k === 'splitter')))
         .map(k => ({ w: BIOMES[k].w, v: k }));
-      const kind = rng.weighted(choices);
+      const kind = i === gateAt ? 'gate' : rng.weighted(choices);
       const y0 = y;
       y = gen[kind](b, rng.fork('s' + i), y0);
       biomes.push({ kind, name: BIOMES[kind].name, y0, y1: y });
       prev = kind;
       y += rng.range(30, 70);
     }
+
+    wallLedges(b, rng.fork('ledges'), 150, y - 40);
 
     const finishY = y + 60;
     const floorY = finishY + 300;
@@ -354,6 +456,7 @@
       circles: b.circles,
       rotors: b.rotors,
       biomes,
+      queues: b.queues,
       gate,
       finishY,
       floorY,

@@ -99,7 +99,16 @@
         }
         unfinished++;
         b.progress = Math.max(0, Math.min(1, b.y / finishY));
-        if (b.y > b.bestY + 3) { b.bestY = b.y; b.lastProg = now; }
+        this._shake(b, now);
+        if (b.y > b.bestY + 3) { b.bestY = b.y; b.lastProg = now; b.queueT = 0; }
+        else if (this._inQueue(b) && (b.queueT = (b.queueT || 0) + STEP) < 40) {
+          // 회전문 앞에서 줄 서는 중: 크게 튕기지 않고, 오래 멈추면 살짝만 흔들어 엉킴을 푼다
+          if (now - b.lastProg > STUCK_SEC) {
+            b.vx += (Math.random() - 0.5) * 160;
+            b.vy -= 30 + Math.random() * 40;
+            b.lastProg = now - STUCK_SEC * 0.4;
+          }
+        }
         else if (now - b.lastProg > STUCK_SEC) {
           // 끼었거나 멈춘 공 살짝 튕겨 주기 (반복될수록 조금 더 세게)
           const power = Math.min(1 + b.nudges * 0.15, 2.2);
@@ -114,6 +123,29 @@
       if (this.mode === 'race' && unfinished === 0) this._end('all');
       else if (this.mode === 'last' && unfinished <= this.winners) this._end('last');
       else if (elapsed > TIME_LIMIT) this._end('timeout');
+    }
+
+    // 회전문 입구 흔들기: 느리게 움직이는 공에 0.4초마다 작은 옆 방향 힘
+    _shake(b, now) {
+      const qs = this.map.queues;
+      if (!qs) return;
+      for (const q of qs) {
+        const z = q.shake;
+        if (!z || b.y < z.y0 || b.y > z.y1 || b.x < z.x0 || b.x > z.x1) continue;
+        if (now - (b.shakeT || 0) < 0.4) return;
+        if (b.vx * b.vx + b.vy * b.vy > 60 * 60) return;
+        b.shakeT = now;
+        b.vx += (Math.random() < 0.5 ? -1 : 1) * (90 + Math.random() * 110);
+        b.vy -= 40 + Math.random() * 60;
+        return;
+      }
+    }
+
+    _inQueue(b) {
+      const qs = this.map.queues;
+      if (!qs) return false;
+      for (const q of qs) if (b.y > q.y0 && b.y < q.y1 && b.x > q.x0 && b.x < q.x1) return true;
+      return false;
     }
 
     _end(reason) {
